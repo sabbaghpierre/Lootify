@@ -2,7 +2,7 @@ package com.zachvlat.lootify.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.zachvlat.lootify.network.RssService
+import com.zachvlat.lootify.network.GamerPowerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,12 +16,24 @@ class GameRepository(context: Context) {
 
     private companion object {
         const val MIN_REFRESH_INTERVAL_MS = 60_000L
+        const val DATA_SOURCE_VERSION = "gamerpower-v1"
     }
 
-    private val rssService = RssService()
+    private val gamerPowerService = GamerPowerService()
     private val prefs: SharedPreferences = context.getSharedPreferences("lootify_prefs", Context.MODE_PRIVATE)
     private val cacheFile = File(context.filesDir, "games.json")
     private var lastFetchAt: Long = prefs.getLong("last_fetch_at", 0L)
+
+    init {
+        if (prefs.getString("data_source_version", null) != DATA_SOURCE_VERSION) {
+            prefs.edit()
+                .remove("known_game_ids")
+                .remove("last_fetch_at")
+                .putString("data_source_version", DATA_SOURCE_VERSION)
+                .apply()
+            cacheFile.delete()
+        }
+    }
 
     private val _games = MutableStateFlow<List<FreeGame>>(emptyList())
     val games: StateFlow<List<FreeGame>> = _games.asStateFlow()
@@ -32,12 +44,9 @@ class GameRepository(context: Context) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    suspend fun fetchGames() {
+    suspend fun fetchGames(): Boolean {
         val now = System.currentTimeMillis()
-        if (_games.value.isNotEmpty() && now - lastFetchAt < MIN_REFRESH_INTERVAL_MS) return
-
-        lastFetchAt = now
-        prefs.edit().putLong("last_fetch_at", lastFetchAt).apply()
+        if (_games.value.isNotEmpty() && now - lastFetchAt < MIN_REFRESH_INTERVAL_MS) return true
 
         _isLoading.value = true
         _error.value = null
@@ -46,10 +55,12 @@ class GameRepository(context: Context) {
             _games.value = withContext(Dispatchers.IO) { loadCache() }
         }
 
-        val result = rssService.fetchFreeGames()
+        val result = gamerPowerService.fetchFreeGames()
         val newGames = result.getOrNull()
 
         if (newGames != null) {
+            lastFetchAt = System.currentTimeMillis()
+            prefs.edit().putLong("last_fetch_at", lastFetchAt).apply()
             _games.value = newGames
             withContext(Dispatchers.IO) { saveCache(newGames) }
         } else {
@@ -57,6 +68,7 @@ class GameRepository(context: Context) {
         }
 
         _isLoading.value = false
+        return newGames != null
     }
 
     fun getKnownGameIds(): Set<String> {

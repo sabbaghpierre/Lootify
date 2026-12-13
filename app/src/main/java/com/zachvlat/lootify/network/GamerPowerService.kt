@@ -7,34 +7,43 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-class RssService {
+class GamerPowerService {
+
+    private companion object {
+        const val URL = "https://www.gamerpower.com/api/giveaways?platform=pc&type=game&sort-by=date"
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private val parser = RssParser()
+    private val parser = GamerPowerParser()
 
     suspend fun fetchFreeGames(): Result<List<FreeGame>> = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
-                .url("https://www.reddit.com/r/Freegamestuff/new.rss")
-                .header("User-Agent", "android:com.zachvlat.lootify:v1.1 (by /u/zachvlat)")
+                .url(URL)
+                .header("User-Agent", "Lootify/1.3.0 (Android)")
+                .header("Accept", "application/json")
                 .build()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val message = if (response.code == 429) {
-                        "Reddit is rate limiting requests, try again in a minute."
+                        "GamerPower is rate limiting requests, try again later."
                     } else {
-                        "HTTP error: ${response.code}"
+                        "GamerPower HTTP error: ${response.code}"
                     }
                     Result.failure(Exception(message))
                 } else {
                     val body = response.body?.string()
-                    if (body == null) {
-                        Result.failure(Exception("Empty response"))
+                    if (body.isNullOrBlank()) {
+                        if (response.code == 201 || response.code == 204) {
+                            Result.success(emptyList())
+                        } else {
+                            Result.failure(Exception("Empty response"))
+                        }
                     } else {
                         Result.success(parser.parse(body))
                     }

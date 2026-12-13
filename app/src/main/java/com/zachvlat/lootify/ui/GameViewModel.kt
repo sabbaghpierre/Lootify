@@ -43,8 +43,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshGames() {
         if (repository.isLoading.value) return
         viewModelScope.launch {
-            repository.fetchGames()
-            repository.markGamesAsKnown(repository.games.value)
+            if (repository.fetchGames()) {
+                repository.markGamesAsKnown(repository.games.value)
+            }
         }
     }
 }

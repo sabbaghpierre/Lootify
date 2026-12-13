@@ -6,4 +6,5 @@
     <string name="no_games">No free games found</string>
     <string name="error_with_message">Error: %1$s</string>
     <string name="refresh_failed">Refresh failed: %1$s</string>
+    <string name="powered_by_gamerpower">Powered by GamerPower</string>
 </resources>

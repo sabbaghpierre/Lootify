@@ -13,7 +13,7 @@ class FreeGameWorker(
     override suspend fun doWork(): Result {
         return try {
             val repository = GameRepository(applicationContext)
-            repository.fetchGames()
+            if (!repository.fetchGames()) return Result.retry()
 
             val currentGames = repository.games.value
             if (repository.getKnownGameIds().isEmpty()) {
