@@ -16,7 +16,7 @@ class FreeGameWorker(
             if (!repository.fetchGames()) return Result.retry()
 
             val currentGames = repository.games.value
-            if (repository.getKnownGameIds().isEmpty()) {
+            if (repository.getKnownGameKeys().isEmpty()) {
                 repository.markGamesAsKnown(currentGames)
             } else {
                 val newGames = repository.getNewGamesForNotification(currentGames)

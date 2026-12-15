@@ -28,7 +28,7 @@ import com.zachvlat.lootify.data.FreeGame
 import com.zachvlat.lootify.data.Store
 import com.zachvlat.lootify.ui.GameViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GameListScreen(
     viewModel: GameViewModel = viewModel()
@@ -37,7 +37,6 @@ fun GameListScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
     val selectedFilters by viewModel.selectedFilters.collectAsState()
-    val context = LocalContext.current
 
     val availableSources = games.map { it.source }.distinct().sortedBy { it.displayName }
     val filteredGames = if (selectedFilters.isEmpty()) {
@@ -104,7 +103,11 @@ fun GameListScreen(
                 )
             }
 
-            Box(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 when {
                     isLoading && games.isEmpty() -> {
                         CircularProgressIndicator(
@@ -155,19 +158,42 @@ fun GameListScreen(
                 }
             }
 
-            TextButton(
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.gamerpower.com"))
-                        )
-                    }
-                },
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Center
             ) {
-                Text(stringResource(R.string.powered_by_gamerpower))
+                Text(
+                    text = stringResource(R.string.powered_by),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                AttributionLink(stringResource(R.string.source_gamerpower), "https://www.gamerpower.com")
+                AttributionLink(stringResource(R.string.source_epic), "https://store.epicgames.com/en-US/free-games")
+                AttributionLink(stringResource(R.string.source_cheapshark), "https://www.cheapshark.com")
             }
         }
+    }
+}
+
+@Composable
+private fun AttributionLink(label: String, url: String) {
+    val context = LocalContext.current
+    TextButton(
+        onClick = {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        },
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
     }
 }
 

@@ -2,8 +2,14 @@ package com.zachvlat.lootify.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.zachvlat.lootify.network.CheapSharkService
+import com.zachvlat.lootify.network.EpicService
+import com.zachvlat.lootify.network.GameSource
 import com.zachvlat.lootify.network.GamerPowerService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,10 +22,14 @@ class GameRepository(context: Context) {
 
     private companion object {
         const val MIN_REFRESH_INTERVAL_MS = 60_000L
-        const val DATA_SOURCE_VERSION = "gamerpower-v1"
+        const val DATA_SOURCE_VERSION = "multi-v1"
     }
 
-    private val gamerPowerService = GamerPowerService()
+    private val sources: List<GameSource> = listOf(
+        EpicService(),
+        GamerPowerService(),
+        CheapSharkService()
+    )
     private val prefs: SharedPreferences = context.getSharedPreferences("lootify_prefs", Context.MODE_PRIVATE)
     private val cacheFile = File(context.filesDir, "games.json")
     private var lastFetchAt: Long = prefs.getLong("last_fetch_at", 0L)
@@ -55,44 +65,60 @@ class GameRepository(context: Context) {
             _games.value = withContext(Dispatchers.IO) { loadCache() }
         }
 
-        val result = gamerPowerService.fetchFreeGames()
-        val newGames = result.getOrNull()
+        val results = coroutineScope {
+            sources.map { source -> async(Dispatchers.IO) { source to source.fetch() } }.awaitAll()
+        }
+        val failures = results.filter { it.second.isFailure }
 
-        if (newGames != null) {
-            lastFetchAt = System.currentTimeMillis()
-            prefs.edit().putLong("last_fetch_at", lastFetchAt).apply()
-            _games.value = newGames
-            withContext(Dispatchers.IO) { saveCache(newGames) }
+        if (failures.size == sources.size) {
+            _error.value = results.firstNotNullOfOrNull { it.second.exceptionOrNull()?.message } ?: "Unknown error"
+            _isLoading.value = false
+            return false
+        }
+
+        val mergedGames = results
+            .mapNotNull { it.second.getOrNull() }
+            .flatten()
+            .distinctBy { mergeKey(it) }
+
+        lastFetchAt = System.currentTimeMillis()
+        prefs.edit().putLong("last_fetch_at", lastFetchAt).apply()
+        _games.value = mergedGames
+        withContext(Dispatchers.IO) { saveCache(mergedGames) }
+        _error.value = if (failures.isEmpty()) {
+            null
         } else {
-            _error.value = result.exceptionOrNull()?.message ?: "Unknown error"
+            failures.joinToString(", ") { (source, result) ->
+                val reason = result.exceptionOrNull()?.message ?: "unavailable"
+                if (reason.startsWith(source.name)) reason else "${source.name}: $reason"
+            }
         }
 
         _isLoading.value = false
-        return newGames != null
+        return true
     }
 
-    fun getKnownGameIds(): Set<String> {
-        val idsString = prefs.getString("known_game_ids", "") ?: ""
-        return if (idsString.isEmpty()) {
+    private fun mergeKey(game: FreeGame): String =
+        game.title.lowercase().replace(Regex("[^a-z0-9]"), "") + "|" + game.source.name
+
+    fun getKnownGameKeys(): Set<String> {
+        val keysString = prefs.getString("known_game_ids", "") ?: ""
+        return if (keysString.isEmpty()) {
             emptySet()
         } else {
-            idsString.split(",").toSet()
+            keysString.split(",").toSet()
         }
-    }
-
-    private fun saveKnownGameIds(ids: Set<String>) {
-        prefs.edit().putString("known_game_ids", ids.joinToString(",")).apply()
     }
 
     fun getNewGamesForNotification(currentGames: List<FreeGame>): List<FreeGame> {
-        val knownIds = getKnownGameIds()
-        return currentGames.filter { it.id !in knownIds }
+        val knownKeys = getKnownGameKeys()
+        return currentGames.filter { mergeKey(it) !in knownKeys }
     }
 
     fun markGamesAsKnown(games: List<FreeGame>) {
-        if (games.isNotEmpty()) {
-            saveKnownGameIds(games.mapTo(mutableSetOf()) { it.id })
-        }
+        if (games.isEmpty()) return
+        val keys = getKnownGameKeys() + games.map { mergeKey(it) }
+        prefs.edit().putString("known_game_ids", keys.joinToString(",")).apply()
     }
 
     private fun saveCache(games: List<FreeGame>) {

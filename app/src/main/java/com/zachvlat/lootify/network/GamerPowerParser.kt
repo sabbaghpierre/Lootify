@@ -30,7 +30,7 @@ class GamerPowerParser {
 
             games.add(
                 FreeGame(
-                    id = id.toString(),
+                    id = "gp:$id",
                     title = cleanTitle(title),
                     gameLink = gameLink,
                     postLink = item.optString("gamerpower_url"),
